@@ -25,7 +25,8 @@ button:hover{background:#f3e4c6}
 button.main{background:var(--red);border-color:var(--red);color:#fff;font-size:20px}button.main:hover{background:#8f1f17}
 :focus-visible,body.pad :focus{outline:4px solid var(--good);outline-offset:3px}
 .btns{display:flex;flex-wrap:wrap;gap:12px}
-#title{place-items:stretch;align-content:space-between;padding:clamp(14px,3.5vh,40px) clamp(16px,4vw,56px)}
+#title{place-items:stretch;align-content:space-between;inset:var(--ty,0px) var(--gx,0px);padding:clamp(14px,3.5vh,40px) clamp(16px,4vw,56px)}
+#title h1{margin-left:-.024em}
 #title p{font-size:18px;margin-top:8px}
 #title .btns{justify-content:center;align-items:center}#title .main{min-width:170px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
@@ -33,7 +34,7 @@ button.main{background:var(--red);border-color:var(--red);color:#fff;font-size:2
 .set{display:flex;gap:12px;align-items:center;justify-content:space-between}.set span{min-width:0}.set small{display:block;color:var(--dim);font-size:14px}
 .set button{flex:none}
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin:0}dt{color:var(--dim);font-size:14px}dd{margin:0;font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
-#pauseBtn{position:fixed;right:16px;bottom:16px;min-height:40px;padding:6px 14px}
+#pauseBtn{position:fixed;right:calc(var(--gx,0px) + 16px);bottom:calc(var(--gy,0px) + 16px);min-height:40px;padding:6px 14px}
 </style>
 </head>
 <body>
@@ -562,6 +563,7 @@ function fit(){
   const key=innerWidth+"x"+innerHeight+"x"+devicePixelRatio+"x"+RES; if(key===fitted)return; const sameView=fitted&&fitted.slice(0,fitted.lastIndexOf("x"))===key.slice(0,key.lastIndexOf("x")); fitted=key;
   const W=Math.min(innerWidth,innerHeight*1000/540),wh=Math.max(540,Math.min(1100,innerHeight/W*1000)),d=Math.min(2,devicePixelRatio||1),v=$("view").style;
   H0=wh;OY=76+(H0-540)*.6;v.width=W+"px";v.height=W*wh/1000+"px";v.setProperty("--u",W/1000);
+  const page=document.documentElement.style;page.setProperty("--gx",Math.max(0,(innerWidth-W)/2)+"px");const gy=Math.max(0,(innerHeight-W*wh/1000)/2);page.setProperty("--gy",gy+"px");page.setProperty("--ty",(gy<190?gy:0)+"px"); // menus line up with the picture, not the window; on an upright phone the title uses the free space above it
   const px=(cap)=>Math.round(Math.min(W*d,cap)),sw=px(RES);
   for(const c of[stage,layC,rimC]){c.width=sw;c.height=Math.round(sw*wh/1000)}
   g.setTransform(sw/W0,0,0,sw/W0,0,0);
