@@ -11,7 +11,8 @@ html,body{height:100%;margin:0;overflow:hidden}
 body{background:var(--bg);color:var(--ink);font:17px/1.45 "Segoe UI",system-ui,sans-serif}
 #game{position:fixed;inset:0;display:flex;user-select:none;-webkit-user-select:none}
 #view{flex:1;min-width:0;position:relative;overflow:hidden;touch-action:none}#view canvas,#cam,#dim{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
-#cam{will-change:transform;transform-origin:0 0}#cam #bg{left:-.8%;top:-.8%;width:101.6%;height:101.6%}#dim{inset:-5%;width:auto;height:auto;background:#2a2550;opacity:0;will-change:opacity}
+#cam{will-change:transform;transform-origin:0 0}#cam #bg{left:-.8%;top:-.8%;width:101.6%;height:101.6%}#view #fg{top:auto;bottom:0}#view #hud,#view #meter{height:auto}#view #meter{top:auto;bottom:0}#dim{visibility:hidden;inset:-5%;width:auto;height:auto;background:#2a2550;opacity:0;will-change:opacity}
+.warm #stage,.warm #hud,.warm #meter,.warm .say{opacity:.01!important}.warm #cam{transform:none!important}.warm #dim{visibility:hidden!important}
 .say{position:absolute;left:0;right:0;text-align:center;pointer-events:none;opacity:0;font:700 calc(30px*var(--u))/1.15 var(--serif);-webkit-text-stroke:calc(6px*var(--u)) #fff8e6;paint-order:stroke fill;color:var(--ink)}
 #toast{left:-6%}#toast b{display:block;font-size:calc(44px*var(--u))}#toast span{font:600 calc(21px*var(--u)) "Segoe UI",system-ui,sans-serif}
 @keyframes flash{0%{opacity:0;transform:scale(1.18)}8%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0}}@keyframes toast{0%{opacity:0}10%{opacity:1}85%{opacity:1}100%{opacity:0}}
@@ -38,7 +39,7 @@ dl{display:flex;flex-wrap:wrap;gap:12px;margin:0}dl div{flex:1 1 110px}dt{color:
 </style>
 </head>
 <body>
-<div id="game"><div id="view" role="img" aria-label="A swordsman faces an armoured opponent. Press guard just before the blade lands."><div id="cam"><canvas id="bg"></canvas><div id="dim"></div><canvas id="stage"></canvas><canvas id="fg"></canvas></div><canvas id="hud"></canvas><div id="flash" class="say"></div><div id="toast" class="say"><b></b><span></span></div></div></div>
+<div id="game"><div id="view" role="img" aria-label="A swordsman faces an armoured opponent. Press guard just before the blade lands."><div id="cam"><canvas id="bg"></canvas><div id="dim"></div><canvas id="stage"></canvas><canvas id="fg"></canvas></div><canvas id="hud"></canvas><canvas id="meter"></canvas><div id="flash" class="say"></div><div id="toast" class="say"><b></b><span></span></div></div></div>
 <button id="pauseBtn" hidden>Pause</button>
 
 <section class="screen" id="title">
@@ -82,7 +83,7 @@ dl{display:flex;flex-wrap:wrap;gap:12px;margin:0}dl div{flex:1 1 110px}dt{color:
 "use strict";
 const $=id=>document.getElementById(id), F=1000/60, PI=Math.PI;
 const SWAP=300, RECOVERY=8*F, STRIKE=150, COMMIT=320; // SWAP: 9 frames at 30 fps. COMMIT: the step-in before a big swing
-const stage=$("stage"), g=stage.getContext("2d"), hudC=$("hud"), hx=hudC.getContext("2d");
+const stage=$("stage"), g=stage.getContext("2d"), hudC=$("hud"), hx=hudC.getContext("2d"), metC=$("meter"), mx=metC.getContext("2d");
 const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const C={good:"#0b6e55",guard:"#8f5600",bad:"#b52a20",ink:"#25234a",dim:"#5f5a78"};
 const rand=(a,b)=>a+Math.random()*(b-a), pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -391,22 +392,30 @@ function paintSound(name,R){const[s,,,f]=SFX[name],d=new Float32Array(s*R|0);f(d
 /* 10 s of wind over a very low drone; it loops without a seam */
 function paintWind(R,side){const L=10*R,x=2*R,d=new Float32Array(L+x),w=2*Math.PI/10;SYN.hiss(d,R,0,12,t=>.5+.3*Math.sin(w*t+side)+.2*Math.sin(3*w*t+2*side),t=>330+170*Math.sin(w*t+1+side)+90*Math.sin(2*w*t),2.5);const o=d.slice(0,L);for(let i=0;i<x;i++){const k=i/x;o[i]=d[i]*Math.sqrt(k)+d[L+i]*Math.sqrt(1-k)}
   for(const[f,a]of[[36.7,.34],[73.4,.3],[73.7,.2],[110.1,.13],[146.8,.05]])for(let i=0;i<L;i++)o[i]+=a*.5*Math.sin(2*Math.PI*f*i/R+side)*(.75+.25*Math.sin(w*i/R*2+f));return o}
-let ac=null,bus,room,windGain;const bank={};
+let ac=null,bus,windGain;const bank={};
 function audio(){try{if(!ac)buildAudio();ac.resume();mixSound()}catch(e){}}
 function buildAudio(){
   ac=new AudioContext({latencyHint:"interactive"});const R=ac.sampleRate,lim=ac.createDynamicsCompressor();
   lim.threshold.value=-10;lim.ratio.value=8;lim.attack.value=.002;lim.release.value=.16;bus=ac.createGain();bus.connect(lim).connect(ac.destination);
-  room=ac.createConvolver();room.connect(bus);windGain=ac.createGain();windGain.gain.value=0;windGain.connect(bus);
-  const jobs=[()=>{const n=2.3*R|0,b=ac.createBuffer(2,n,R);for(let c=0;c<2;c++){const d=b.getChannelData(c);let y=0;for(let i=0;i<n;i++){const t=i/R,k=.55*Math.exp(-t*2.2)+.06;y+=k*(Math.random()*2-1-y);d[i]=t<.012?0:y*Math.exp(-3*t)}}room.buffer=b},
+  let hall;windGain=ac.createGain();windGain.gain.value=0;windGain.connect(bus);
+  const jobs=[()=>{const n=2.3*R|0,b=ac.createBuffer(2,n,R);for(let c=0;c<2;c++){const d=b.getChannelData(c);let y=0;for(let i=0;i<n;i++){const t=i/R,k=.55*Math.exp(-t*2.2)+.06;y+=k*(Math.random()*2-1-y);d[i]=t<.012?0:y*Math.exp(-3*t)}}hall=b},
     ...Object.keys(SFX).map(k=>()=>{const d=paintSound(k,R),b=ac.createBuffer(1,d.length,R);b.copyToChannel(d,0);bank[k]=b}),
+    ...Object.keys(SFX).map(k=>()=>bakeEcho(k,hall,R)),
     ()=>{const r=11025,b=ac.createBuffer(2,10*r,r);for(let c=0;c<2;c++)b.copyToChannel(paintWind(r,c*1.3),c);const s=ac.createBufferSource();s.buffer=b;s.loop=true;s.connect(windGain);s.start()}];
-  (function next(){const j=jobs.shift();if(j){try{j()}catch(e){}setTimeout(next,4)}})(); // one at a time, so the title screen never stutters
+  (function next(){const j=jobs.shift();if(j)Promise.resolve().then(j).catch(()=>{}).then(()=>setTimeout(next,4))})(); // one at a time, so the title screen never stutters
+}
+/* Work out the stone-hall echo once per sound, ahead of time. Doing it live during a fight caused lag spikes. */
+async function bakeEcho(k,hall,R){
+  const dry=bank[k],oc=new OfflineAudioContext(2,dry.length+hall.length,R),s=oc.createBufferSource(),e=oc.createGain(),c=oc.createConvolver();
+  s.buffer=dry;c.buffer=hall;e.gain.value=SFX[k][2];s.connect(oc.destination);s.connect(e).connect(c).connect(oc.destination);s.start();
+  const wet=await oc.startRendering(),a=wet.getChannelData(0),b=wet.getChannelData(1);let n=a.length;while(n>dry.length&&Math.abs(a[n-1])<.0015&&Math.abs(b[n-1])<.0015)n--; // drop the silent end
+  const out=ac.createBuffer(2,n,R),f=Math.min(n,.05*R|0);for(const[i,d]of[a,b].entries()){for(let j=0;j<f;j++)d[n-1-j]*=j/f;out.copyToChannel(d.subarray(0,n),i)}bank[k]=out;
 }
 setTimeout(()=>{try{if(!ac)buildAudio()}catch(e){}},200); // stays silent until you press something
 function mixSound(){if(!ac)return;const t=ac.currentTime;bus.gain.setTargetAtTime(save.sound?.7:0,t,.03);windGain.gain.setTargetAtTime(state==="play"||state==="fallen"?.11:.07,t,.6)}
 function sfx(name,{pan=0,rate=1,vol=1,wait=0}={}){
-  if(!ac||!save.sound||!bank[name]||ac.state!=="running")return;const[,v,wet]=SFX[name],s=ac.createBufferSource(),a=ac.createGain(),p=ac.createStereoPanner(),e=ac.createGain();
-  s.buffer=bank[name];s.playbackRate.value=rate;a.gain.value=v*vol;p.pan.value=pan;e.gain.value=wet;s.connect(a).connect(p).connect(bus);p.connect(e).connect(room);s.start(ac.currentTime+wait);s.onended=()=>{p.disconnect();e.disconnect()}
+  if(rehearsal||!ac||!save.sound||!bank[name]||ac.state!=="running")return;const v=SFX[name][1],s=ac.createBufferSource(),a=ac.createGain(),p=ac.createStereoPanner();
+  s.buffer=bank[name];s.playbackRate.value=rate;a.gain.value=v*vol;p.pan.value=pan;s.connect(a).connect(p).connect(bus);s.start(ac.currentTime+wait);s.onended=()=>p.disconnect()
 }
 const vary=()=>rand(.97,1.03);
 function clang(kind){kind==="skill"||kind==="heavy"?sfx("great",{pan:-.12,rate:vary()}):sfx("deflect"+(1+Math.floor(rand(0,3))),{pan:-.12,rate:vary()})}
@@ -508,7 +517,7 @@ const moveFoe=mover(), moveMe=mover();
 let VW=1000,H0=562,OX=0,OY=89,HW=1000,HH=562; // visible world size follows the window; OX/OY = where the duel sits in it; HW/HH = the same for the text layer
 const W0=1000,GY=354,CLASH=[388,205],LW=188; // GY = ground line; LW = weapon length
 const mk=()=>{const c=document.createElement("canvas");return[c,c.getContext("2d")]};
-const bgC=$("bg"),bgX=bgC.getContext("2d"),fgC=$("fg"),fgX=fgC.getContext("2d"),[layC,lay]=mk(),[rimC,rim]=mk();
+const bgC=$("bg"),bgX=bgC.getContext("2d",{alpha:false}),fgC=$("fg"),fgX=fgC.getContext("2d"),[layC,lay]=mk(),[rimC,rim]=mk();
 const FOES=[
   {cloak:["#3c3f73","#23244a"],plate:"#4c5288",dark:"#1d1e3f",trim:"#e8b75a",eye:"#ffb52e",head:"antler",arm:"great"},
   {cloak:["#8a3346","#4a1a30"],plate:"#6e3247",dark:"#30122a",trim:"#f0c9a0",eye:"#ffd166",head:"horns",arm:"axe"},
@@ -561,7 +570,9 @@ function paintForeground(){ // dark grass and a fallen blade frame the corners, 
   x.save();x.translate(92-OX,H0+4);x.rotate(-.24);x.fillStyle="#2c2a50";x.fillRect(-3,-92,6,34);x.fillRect(-17,-62,34,6);shape(x,[[-6,-56],[6,-56],[7,0],[-7,0]],"#46406b");x.restore();
 }
 let RES=1280; // drawing width of the moving layer; drops automatically if frames run slow
-function sizeScenery(w,h){const k=w/VW;for(const[c,x]of[[bgC,bgX],[fgC,fgX]]){c.width=w;c.height=h;x.setTransform(k,0,0,k,OX*k,0)}paintBackdrop();paintForeground()}
+const GRASS=110; // height of the grass strip
+function sizeScenery(w,h){const k=w/VW;bgC.width=fgC.width=w;bgC.height=h;fgC.height=Math.ceil(GRASS*k);fgC.style.height=GRASS/H0*100+"%";bgX.setTransform(k,0,0,k,OX*k,0);fgX.setTransform(k,0,0,k,OX*k,fgC.height-H0*k);paintBackdrop();paintForeground()}
+const TOP=212,LOW=()=>HW<860?64+56*HW/innerWidth:64; // strips of the text layer that are ever used
 let fitted="";
 function fit(){
   const w=innerWidth,h=innerHeight; if(!w||!h)return;
@@ -572,7 +583,7 @@ function fit(){
   const px=cap=>Math.round(Math.min(w*d,cap,Math.sqrt(cap*cap*.7*w/h))),sw=px(RES),k=sw/VW;
   for(const c of[stage,layC,rimC]){c.width=sw;c.height=Math.round(sw*h/w)}
   g.setTransform(k,0,0,k,OX*k,0);
-  if(!sameView){const s=px(2560);sizeScenery(s,Math.round(s*h/w));const q=px(1920);hudC.width=q;hudC.height=Math.round(q*h/w);hx.setTransform(q/HW,0,0,q/HW,0,0);hudKey="";
+  if(!sameView){const s=px(2560);sizeScenery(s,Math.round(s*h/w));const q=px(1920);const z=q/HW;hudC.width=metC.width=q;hudC.height=Math.ceil(TOP*z);metC.height=Math.ceil(LOW()*z);hudC.style.height=TOP/HH*100+"%";metC.style.height=LOW()/HH*100+"%";hx.setTransform(z,0,0,z,0,0);mx.setTransform(z,0,0,z,0,metC.height-HH*z);hudKey=metKey="";
     $("flash").style.top=(OY+GY+16)/H0*100+"%";$("toast").style.top=(OY+24)/H0*100+"%"}
 }
 function line(x,pts,w,col){x.strokeStyle=col;x.lineWidth=w;x.lineCap=x.lineJoin="round";x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.stroke()}
@@ -731,7 +742,7 @@ function burst(age,kind){
   g.restore();
 }
 
-let camTf="",dimKey="0",hudKey="",shownFlash=null,shownToast=null;
+let camTf="",dimKey="0",hudKey="",metKey="",shownFlash=null,shownToast=null;
 /* tight boxes around each fighter, so nothing outside them is ever processed */
 function foeBox(b,inK){const S=shoulder(b),q=lift(b,S[1]),L=LW*b.len,c=Math.cos(q.a),s=Math.sin(q.a),X=inK*(430+Math.max(0,OX)),hip=[712+b.x*.5,276+b.y*.9],pts=[[S[0]+c*q.r,S[1]+s*q.r],[S[0]+c*(q.r-L-54),S[1]+s*(q.r-L-54)],[590+b.x,60+b.y*.9],[900+Math.max(0,b.x)*1.4,GY]];
   if(b.ur)pts.push(about([686+b.x*1.2,60+b.y],hip,b.ur),about([780+b.x,120+b.y],hip,b.ur));if(b.drop)pts.push([b.drop[0]-LW-10,b.drop[1]-60],[b.drop[0]+60,b.drop[1]]);const o=around(pts.map(p=>[p[0]+X,p[1]-b.up]),34);o[3]=GY+22;return o}
@@ -748,8 +759,9 @@ function pace(now){
 function overlay(now,dt){
   const on=state==="play"||state==="fallen";
   if(on&&mode==="duel"){run.shown+=(run.hp-run.shown)*Math.min(1,dt*3);if(foe)foe.shown+=(foe.got-foe.shown)*Math.min(1,dt*12)}
-  const beat=Math.max(0,1-(now-pulse)/500),key=!on?"off":[mode,level,Math.round(save.skill*60),run.hp|0,Math.round(run.shown*2),foe?foe.skin+":"+Math.round(foe.shown*12):"",run.score,stats.streak,stats.n,drawn,dots.length,dots.length?dots[dots.length-1].x|0:"",attack?attack.name:"",beat.toFixed(2)].join();
-  if(key!==hudKey){hudKey=key;hx.clearRect(0,0,HW,HH);if(on)hud(beat)}
+  const beat=Math.max(0,1-(now-pulse)/500),key=!on?"off":[mode,level,Math.round(save.skill*60),run.hp|0,Math.round(run.shown*2),foe?foe.skin+":"+Math.round(foe.shown*12):"",run.score,stats.streak,mode==="duel"?0:stats.n+":"+stats.d,drawn,attack?attack.name:"",beat.toFixed(2)].join();
+  if(key!==hudKey){hudKey=key;hx.clearRect(0,0,HW,TOP);if(on)hud(beat)}
+  const mk=on?active()+":"+dots.length+":"+(dots.length?dots[dots.length-1].x|0:""):"off";if(mk!==metKey){metKey=mk;mx.clearRect(0,HH-LOW(),HW,LOW());if(on)meter()}
   const f=on?flash:null;if(f!==shownFlash){shownFlash=f;const e=$("flash");e.style.animation="none";if(f){e.textContent=f.text;e.style.color=f.c;void e.offsetWidth;e.style.animation="flash 1s both"}}
   const s=on?toast:null;if(s!==shownToast){shownToast=s;const e=$("toast");e.style.animation="none";if(s){e.children[0].textContent=s.title;e.children[1].textContent=s.sub;void e.offsetWidth;e.style.animation=`toast ${s.ms}ms both`}}
 }
@@ -757,7 +769,7 @@ let quake=-1e9,shownSkin=0,foeCloth=0,meCloth=0,lastFoeX=null,zoom=1,zx=500;
 /* run something once per duel moment, e.g. dust when a knee lands */
 const once=(o,id,fn)=>{o.fired??=new Set();if(!o.fired.has(id)){o.fired.add(id);fn()}};
 const dust=(x,n=14)=>spawn(n,x,GY-3,["#fff8e4","#d8bf92","#c9ab78"],120,60,.7);
-function draw(){
+function paint(){
   const now=performance.now(),dt=clamp((now-lastT)/1000/.05)*.05;lastT=now;fit();pace(now);g.clearRect(-OX,0,VW,H0);
   const playing=state==="play"||state==="fallen"||state==="pause", age=flash?now-flash.t:1e9, kind=!flash?null:flash.c===C.good?"good":flash.c===C.guard?"guard":"bad";
   if(foe)shownSkin=foe.skin; else if(state==="title"||mode!=="duel")shownSkin=0;
@@ -795,7 +807,7 @@ function draw(){
   for(const q of petals){q.x-=q.v*dt;q.y+=q.v*.45*dt;if(q.x<-OX-10||q.y>H0-50){q.x=W0+OX+10;q.y=Math.random()*H0*.6}g.save();g.translate(q.x,q.y+Math.sin(now/700+q.p)*8);g.rotate(now/900+q.p);g.fillStyle=q.p%3?"#f29a86":"#fff";g.globalAlpha=.75;g.beginPath();g.ellipse(0,0,q.s,q.s*.45,0,0,7);g.fill();g.restore()}
   // a deflect or the final cut dims the scene for a moment so the spark is the brightest thing on screen
   const dim=calm?0:Math.max(kind==="good"&&!broken&&age<200?.5*(1-age/200):0,broken?.55*clamp((broken-150)/150)*(1-clamp((broken-CUT-60)/400)):0,dead?.34*ease(clamp(dead/900)):0);
-  const dk=dim.toFixed(3);if(dk!==dimKey)$("dim").style.opacity=dimKey=dk;
+  const dk=dim.toFixed(3);if(dk!==dimKey){const e=$("dim").style;if((dk>0)!==(dimKey>0))e.visibility=dk>0?"visible":"hidden";e.opacity=dimKey=dk}
   if(heat>0&&attack.kind==="skill"){ // a ring on the ground marks a skill from its first moment
     const cx=705+b.x*.5,cy=OY+GY+4;g.globalAlpha=.75*heat;g.strokeStyle="#a93cff";g.lineWidth=5;g.beginPath();g.ellipse(cx,cy,118*(.7+.3*heat),21*(.7+.3*heat),0,0,7);g.stroke();g.lineWidth=2;g.beginPath();g.ellipse(cx,cy,138*(.6+.4*heat),26*(.6+.4*heat),0,0,7);g.stroke();g.globalAlpha=1;
     if(Math.random()<dt*26)parts.push({x:cx+rand(-110,110),y:GY,vx:0,vy:rand(-120,-60),g:0,t:0,life:rand(.5,.9),c:pick(["#c77dff","#ffffff"]),w:rand(2,3.5)});
@@ -815,7 +827,25 @@ function draw(){
   parts=parts.filter(q=>(q.t+=dt)<q.life);for(const q of parts){q.vy+=q.g*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;g.globalAlpha=1-q.t/q.life;line(g,[[q.x,q.y],[q.x-q.vx*.03,q.y-q.vy*.03]],q.w,q.c)}g.globalAlpha=1;
   g.restore();
   overlay(now,dt);
-  requestAnimationFrame(draw);
+}
+function draw(){if(rehearsal)rehearse();else paint();requestAnimationFrame(draw)}
+/* Graphics cards prepare an effect the first time it is drawn, which can stall. So draw every kind once, almost invisibly, while the title screen opens. */
+let rehearsal=null,rehearseEnd=0; // never hides the fighters for more than 1.5 s, however slow the page is
+function planRehearsal(){
+  const list=[];for(let s=0;s<5;s++){for(const at of[-420,-90,-15,45])list.push(["atk",s,4,at]);list.push(["atk",s,3,-60])}
+  for(const s of[0,1])for(const ms of[120,300,370,460,900,1700,2050])list.push(["broken",s,0,ms]);
+  for(const ms of[120,700,1450,1900])list.push(["fall",0,0,ms]);list.push(["guard",2,1,30],["bad",3,1,30]);return list;
+}
+function rehearse(){
+  const step=rehearsal.shift(),view=$("view");rehearseEnd=rehearseEnd||performance.now()+1500;
+  if(!step||performance.now()>rehearseEnd||state!=="title"){rehearsal=null;view.classList.remove("warm");if(state==="title"){foe=attack=flash=press=null;fellAt=0;zoom=1;stats.streak=0;hudKey=metKey="-"}parts=[];paceLog=[];moveFoe.clear();moveMe.clear();paint();return}
+  const[kind,skin,mv,ms]=step,now=performance.now(),seen=save.seen,keep=nextAt;view.classList.add("warm");
+  save.seen=99;run.foes=skin;foe=newFoe(5,now);save.seen=seen;nextAt=keep;run.foes=0;foe.enterAt=now-3000;stats.streak=4;state="play";
+  if(kind==="broken")foe.brokenAt=now-ms;
+  else if(kind==="fall"){state="fallen";fellAt=now-ms}
+  else{foe.bag=[foe.moves[mv]];attack=makeAttack(now);const h=attack.hits[0],back=h.at+ms-now;for(const q of attack.hits){q.at-=back;q.from-=back;q.done=q.at<=now?"deflect":null;q.told=true}attack.from-=back;attack.end-=back;
+    if(ms>0){flash={t:now-ms,text:kind==="atk"?"Deflect":kind==="guard"?"Guarded":"Hit",c:kind==="atk"?C.good:kind==="guard"?C.guard:C.bad};press={t:now-ms-100,used:true,kind:"guard"}}}
+  try{paint()}finally{state="title";foe=attack=flash=press=null;fellAt=0}
 }
 const SERIF='"Palatino Linotype",Palatino,Georgia,serif',SANS='"Segoe UI",system-ui,sans-serif';
 function words(txt,x,y,px,col,align="center",font=SERIF,a=1,edge=px*.22){hx.textAlign=align;hx.globalAlpha=a;hx.font=`700 ${px}px ${font}`;hx.lineJoin="round";hx.lineWidth=edge;hx.strokeStyle="#fff8e6";hx.strokeText(txt,x,y);hx.fillStyle=col;hx.fillText(txt,x,y);hx.globalAlpha=1}
@@ -834,15 +864,18 @@ function hud(beat){
   if(attack&&attack.name)words(attack.name,R,98,19,KIND[attack.kind].col,"right",SANS,1,6);
   if(stats.streak>=3)words(`${stats.streak} in a row`,mid,mode==="duel"?slim?164:76:slim?84:48,20,C.bad);
   if(!drawn)words("Sword sheathed: draw it to deflect",28,slim?196:mode==="duel"?112:82,18,C.ink,"left");
+}
+function meter(){
+  const mid=HW/2,slim=HW<860;
   // timing meter: where recent presses fell against the deflect window
   const X=ms=>mid-170+(ms+500)*(340/700),y=HH-34-(slim?56*HW/innerWidth:0),w0=X(-active()),w1=X(0);
-  hx.fillStyle="#fffaf0";hx.beginPath();hx.roundRect(mid-238,y-17,476,34,17);hx.fill();
-  hx.fillStyle="#e6d6b8";hx.fillRect(mid-170,y-3,340,6);hx.fillStyle="#7fcfb4";hx.fillRect(w0,y-11,w1-w0,22);hx.fillStyle=C.ink;hx.fillRect(w1-2,y-15,4,30);
-  hx.font=`600 15px ${SANS}`;hx.fillStyle=C.dim;hx.textAlign="left";hx.fillText("Early",mid-222,y+5);hx.textAlign="right";hx.fillText("Late",mid+222,y+5);
-  if(!dots.length){hx.fillStyle="#08503e";hx.textAlign="center";hx.fillText("Press here",(w0+w1)/2,y+5)}
-  dots.slice(-8).forEach((d,i,a)=>{const last=i===a.length-1;hx.globalAlpha=.3+.7*(i+1)/a.length;hx.fillStyle=d.r==="deflect"?C.good:d.r==="guard"?C.guard:C.bad;hx.strokeStyle="#fffaf0";hx.lineWidth=2;hx.beginPath();hx.arc(X(Math.max(-500,Math.min(190,d.x))),y,last?8:5,0,7);hx.fill();hx.stroke()});hx.globalAlpha=1;
+  mx.fillStyle="#fffaf0";mx.beginPath();mx.roundRect(mid-238,y-17,476,34,17);mx.fill();
+  mx.fillStyle="#e6d6b8";mx.fillRect(mid-170,y-3,340,6);mx.fillStyle="#7fcfb4";mx.fillRect(w0,y-11,w1-w0,22);mx.fillStyle=C.ink;mx.fillRect(w1-2,y-15,4,30);
+  mx.font=`600 15px ${SANS}`;mx.fillStyle=C.dim;mx.textAlign="left";mx.fillText("Early",mid-222,y+5);mx.textAlign="right";mx.fillText("Late",mid+222,y+5);
+  if(!dots.length){mx.fillStyle="#08503e";mx.textAlign="center";mx.fillText("Press here",(w0+w1)/2,y+5)}
+  dots.slice(-8).forEach((d,i,a)=>{const last=i===a.length-1;mx.globalAlpha=.3+.7*(i+1)/a.length;mx.fillStyle=d.r==="deflect"?C.good:d.r==="guard"?C.guard:C.bad;mx.strokeStyle="#fffaf0";mx.lineWidth=2;mx.beginPath();mx.arc(X(Math.max(-500,Math.min(190,d.x))),y,last?8:5,0,7);mx.fill();mx.stroke()});mx.globalAlpha=1;
 }
-labels();show("title");setInterval(step,4);requestAnimationFrame(draw);
+labels();show("title");rehearsal=planRehearsal();setInterval(step,4);requestAnimationFrame(draw);
 </script>
 </body>
 </html>
